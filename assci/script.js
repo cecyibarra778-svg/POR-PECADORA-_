@@ -199,9 +199,17 @@ function initializeOverlay() {
   source.width = image.naturalWidth;
   source.height = image.naturalHeight;
 
-  const sourceContext = source.getContext("2d", { willReadFrequently: true });
-  sourceContext.drawImage(image, 0, 0);
-  imageData = sourceContext.getImageData(0, 0, source.width, source.height);
+  try {
+    const sourceContext = source.getContext("2d", { willReadFrequently: true });
+    sourceContext.drawImage(image, 0, 0);
+    imageData = sourceContext.getImageData(0, 0, source.width, source.height);
+  } catch (error) {
+    console.error(
+      "No se pudieron leer los píxeles de la obra. Sirve CC.jpg desde el mismo origen o habilita CORS para mantener las interacciones por símbolo.",
+      error,
+    );
+    return;
+  }
 
   if (activeKeyboardNotes.size) {
     renderKeyboardHighlights();
@@ -535,9 +543,9 @@ async function renderKeyboardHighlights() {
       const y = Math.floor(pixel / imageData.width);
       const sourceIndex = pixel * 4;
       const outputIndex = ((y - top) * outputWidth + x - left) * 4;
-      output.data[outputIndex] = 255;
+      output.data[outputIndex] = 0;
       output.data[outputIndex + 1] = 0;
-      output.data[outputIndex + 2] = 0;
+      output.data[outputIndex + 2] = 238;
       output.data[outputIndex + 3] = Math.max(
         output.data[outputIndex + 3],
         255 - imageData.data[sourceIndex],
@@ -668,9 +676,9 @@ function setHoveredSymbol(seed) {
     const sourceIndex = pixel * 4;
     const gray = imageData.data[sourceIndex];
     const targetIndex = ((y - bounds.top) * overlayWidth + x - bounds.left) * 4;
-    pixels.data[targetIndex] = 255;
+    pixels.data[targetIndex] = 0;
     pixels.data[targetIndex + 1] = 0;
-    pixels.data[targetIndex + 2] = 0;
+    pixels.data[targetIndex + 2] = 238;
     pixels.data[targetIndex + 3] = 255 - gray;
   }
 
@@ -699,7 +707,7 @@ function clearHoveredSymbol() {
 }
 
 overlay.addEventListener("pointermove", (event) => {
-  if (!imageData) {
+  if (!imageData || event.pointerType === "touch") {
     return;
   }
 
@@ -742,7 +750,55 @@ overlay.addEventListener("pointermove", (event) => {
   overlay.classList.add("is-hovering");
 });
 
-overlay.addEventListener("pointerleave", clearHoveredSymbol);
+overlay.addEventListener("pointerdown", (event) => {
+  if (!imageData || event.pointerType !== "touch") {
+    return;
+  }
+
+  const rect = overlay.getBoundingClientRect();
+  const scaleX = imageData.width / rect.width;
+  const scaleY = imageData.height / rect.height;
+  const x = Math.floor((event.clientX - rect.left) * scaleX);
+  const y = Math.floor((event.clientY - rect.top) * scaleY);
+  const seed = findNearestInk(x, y, Math.ceil(5 * Math.max(scaleX, scaleY)));
+
+  if (seed === undefined) {
+    clearHoveredSymbol();
+    return;
+  }
+
+  if (hoveredPixels.includes(seed)) {
+    return;
+  }
+
+  const previousBounds = hoveredBounds;
+  clearHoveredSymbol();
+  clearTimeout(clearTimer);
+  if (fadingBounds) {
+    context.clearRect(
+      fadingBounds.left,
+      fadingBounds.top,
+      fadingBounds.right - fadingBounds.left + 1,
+      fadingBounds.bottom - fadingBounds.top + 1,
+    );
+    fadingBounds = undefined;
+  } else if (previousBounds) {
+    context.clearRect(
+      previousBounds.left,
+      previousBounds.top,
+      previousBounds.right - previousBounds.left + 1,
+      previousBounds.bottom - previousBounds.top + 1,
+    );
+  }
+  setHoveredSymbol(seed);
+  overlay.classList.add("is-hovering");
+});
+
+overlay.addEventListener("pointerleave", (event) => {
+  if (event.pointerType !== "touch") {
+    clearHoveredSymbol();
+  }
+});
 
 overlay.addEventListener("click", (event) => {
   if (!imageData) {
